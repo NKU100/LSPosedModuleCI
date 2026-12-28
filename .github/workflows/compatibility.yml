@@ -59,6 +59,8 @@ on:
         value: ${{ jobs.result.outputs.proposal_sha }}
       result_artifact:
         value: ${{ jobs.result.outputs.result_artifact }}
+      repair_sha:
+        value: ${{ jobs.result.outputs.repair_sha }}
       eligible:
         value: ${{ jobs.result.outputs.eligible }}
       acceptance_reused:
@@ -306,6 +308,7 @@ jobs:
       verdict: ${{ steps.judge.outputs.verdict }}
       origin: ${{ steps.judge.outputs.origin }}
       eligible: ${{ steps.judge.outputs.eligible }}
+      repair_sha: ${{ steps.judge.outputs.repair_sha }}
       proposal_sha: ${{ steps.judge.outputs.proposal_sha }}
       validation_outcome: ${{ steps.judge.outputs.validation_outcome }}
       adaptation_artifact: ${{ steps.judge.outputs.adaptation_artifact }}

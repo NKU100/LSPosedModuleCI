@@ -9,7 +9,7 @@ import shutil
 from . import host, records
 from .contract import Context, Fault, fingerprint, load_profile, loads, references, relative, validate
 from .flow import Pipeline
-from .policy import Run, repair_allowed
+from .policy import Run
 from .redroid import Probe, SERIAL
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
@@ -212,11 +212,22 @@ def judge(flow, out):
             ref = handoff(ctx, 'proposal.json', proposal)
             transfer(ctx, ARTIFACT / 'proposal', ['proposal.json', *(r['path'] for r in references(changes))])
             output(out, proposal_sha=ref['sha256'])
+    attrs = app.outcome(ctx, state)
+    plan = flow.plan_repair(state)
+    allowed = plan is not None and plan['eligible']
     result = report(state)
+    if allowed:
+        authorization = dict(candidate=state['candidate'], context=plan['context'],
+                             profileSha=fingerprint(ctx.profile))
+        ref = handoff(ctx, 'repair-plan.json', authorization)
+        transfer(ctx, ARTIFACT / 'result/repair',
+                 [ref['path'], *(r['path'] for r in references(authorization))])
+        output(out, repair_sha=ref['sha256'])
+    elif plan is not None:
+        result.update(repair='blocked', reason=plan['reason'])
+        validate('result', result)
     ctx.write('result.json', result)
     transfer(ctx, ARTIFACT / 'result', ['result.json', *(r['path'] for r in references(result))])
-    allowed = repair_allowed(run, ctx.profile, result['verdict'])
-    attrs = app.outcome(ctx, state)
     output(out, verdict=result['verdict'], origin=result['origin'], eligible=str(allowed).lower(), **attrs)
     summary(f"验收 {result['verdict']} · {result['phase']} · {result['reason']}")
     return result['verdict'] == 'verified' or allowed

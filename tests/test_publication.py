@@ -39,14 +39,14 @@ class PublicationTests(unittest.TestCase):
 
     def test_new_draft_never_marks_ready_and_existing_branch_is_leased(self):
         with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run, \
-                patch('subprocess.check_output',return_value=b'new-head'):
+                patch('subprocess.check_output',return_value=b'e'*40):
             directory = Path(tmp)
             gh = Mock(return_value='url')
             for prior in [None, dict(self.pr,url='url',isDraft=False)]:
                 run.reset_mock()
                 gh.reset_mock()
                 publish_draft('owner/module', directory, directory, 'adapt/key', prior, 'title',
-                              directory/'body', ('test','test@example.invalid'), gh)
+                              directory/'body', ('test','test@example.invalid'), gh, expected_tree='e'*40)
                 calls = [call.args for call in gh.call_args_list]
                 pushes = [r.args[0] for r in run.call_args_list if r.args[0][:2]==['git','push']]
                 self.assertEqual(len(pushes),1)
@@ -58,3 +58,16 @@ class PublicationTests(unittest.TestCase):
                 else:
                     self.assertIn('--draft',calls[0])
                     self.assertNotIn('ready', calls[0])
+
+    def test_replaced_patch_never_changes_a_pr_or_pushes(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run, \
+                patch('subprocess.check_output', return_value=b'c'*40):
+            directory = Path(tmp)
+            for expected in ('', 'd'*40):
+                gh = Mock()
+                with self.assertRaisesRegex(ValueError, 'reviewed tree'):
+                    publish_draft('owner/module', directory, directory, 'adapt/key',
+                                  dict(self.pr,url='url',isDraft=False), 'title', directory/'body',
+                                  ('test','test@example.invalid'), gh, expected_tree=expected)
+                self.assertFalse(any(r.args[0][1] in ('commit', 'push') for r in run.call_args_list))
+                gh.assert_not_called()
