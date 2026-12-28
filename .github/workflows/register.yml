@@ -1,0 +1,64 @@
+name: Publish a reviewed runtime record
+on:
+  workflow_call:
+    inputs:
+      app_id:
+        type: string
+        required: true
+      operation:
+        type: string
+        required: true
+      force_runtime:
+        type: boolean
+        default: false
+      proposal_sha:
+        type: string
+        required: true
+    outputs:
+      record:
+        value: ${{ jobs.register.outputs.record }}
+
+permissions:
+  contents: write
+jobs:
+  register:
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      inputs.proposal_sha != '' && (inputs.operation == 'track' || inputs.operation == 'adapt')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: module-ci-record-main
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      record: ${{ steps.register.outputs.record }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .module-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: module-ci-record-${{ inputs.app_id }}
+          path: work/runtime-smoke
+      - name: Check proposal and branch identity
+        id: register
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          OPERATION: ${{ inputs.operation }}
+          FORCE_RUNTIME: ${{ inputs.force_runtime }}
+          PROPOSAL_SHA: ${{ inputs.proposal_sha }}
+          PYTHONPATH: ${{ github.workspace }}/.module-ci
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-jsonschema
+          FRAMEWORK_SHA="$(git -C .module-ci rev-parse HEAD)"
+          export FRAMEWORK_SHA
+          /usr/bin/python3 -P -m module_ci.command register

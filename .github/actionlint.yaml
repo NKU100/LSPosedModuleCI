@@ -1,0 +1,6 @@
+# actionlint 1.7.12 predates the workflow identity properties and concurrency queues.
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'
+      - 'unexpected key "queue" for "concurrency" section'

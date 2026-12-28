@@ -1,0 +1,1769 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LSPosedModuleCI v1 proposed contract",
+  "$defs": {
+    "file": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*(?:/\\.{1,2}(?:/|$)|//))[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "identity": {
+      "type": "object",
+      "required": [
+        "packageName",
+        "versionCode",
+        "apkFiles"
+      ],
+      "properties": {
+        "packageName": {
+          "type": "string",
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)+$"
+        },
+        "versionCode": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "apkFiles": {
+          "type": "array",
+          "minItems": 1,
+          "prefixItems": [
+            {
+              "type": "object",
+              "required": [
+                "role",
+                "sha256"
+              ],
+              "properties": {
+                "role": {
+                  "const": "base"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "additionalProperties": false
+            }
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "sha256"
+            ],
+            "properties": {
+              "role": {
+                "const": "split"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "candidate": {
+      "type": "object",
+      "required": [
+        "identity",
+        "signerSha256",
+        "versionName",
+        "abi",
+        "bundle"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/identity"
+        },
+        "signerSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "versionName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "abi": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bundle": {
+          "$ref": "#/$defs/file"
+        }
+      },
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "packageName",
+        "signers",
+        "module",
+        "checks",
+        "evidence",
+        "reuse",
+        "records",
+        "repair"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "packageName": {
+          "type": "string",
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)+$"
+        },
+        "signers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "minItems": 1
+        },
+        "module": {
+          "type": "object",
+          "required": [
+            "packageName",
+            "label"
+          ],
+          "properties": {
+            "packageName": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)+$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "checks": {
+          "type": "object",
+          "required": [
+            "allowMissingHistorical"
+          ],
+          "properties": {
+            "allowMissingHistorical": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "evidence": {
+          "enum": [
+            "replay",
+            "summary"
+          ]
+        },
+        "reuse": {
+          "enum": [
+            "scheduled",
+            "never"
+          ]
+        },
+        "records": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "files",
+                "directories",
+                "invalidateOnRecheck"
+              ],
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*(?:/\\.{1,2}(?:/|$)|//))[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*$"
+                  },
+                  "minItems": 0
+                },
+                "directories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*(?:/\\.{1,2}(?:/|$)|//))[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*$"
+                  },
+                  "minItems": 0
+                },
+                "invalidateOnRecheck": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repair": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "prompt",
+                "files",
+                "directories",
+                "allowExplicitUrl"
+              ],
+              "properties": {
+                "prompt": {
+                  "type": "string",
+                  "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*(?:/\\.{1,2}(?:/|$)|//))[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*$"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*(?:/\\.{1,2}(?:/|$)|//))[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*$"
+                  },
+                  "minItems": 0
+                },
+                "directories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*(?:/\\.{1,2}(?:/|$)|//))[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*$"
+                  },
+                  "minItems": 0
+                },
+                "allowExplicitUrl": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "records": {
+                "const": null
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reuse": {
+                "const": "never"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "history": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "identity",
+        "legacyKey",
+        "source"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "identity": {
+          "$ref": "#/$defs/identity"
+        },
+        "legacyKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source": {
+          "$ref": "#/$defs/file"
+        }
+      },
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "kind",
+        "code"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "unavailable",
+            "invalid"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "change": {
+      "type": "object",
+      "required": [
+        "path",
+        "beforeSha256",
+        "after"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?!\\.{1,2}(?:/|$))(?!.*(?:/\\.{1,2}(?:/|$)|//))[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*$"
+        },
+        "beforeSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/file"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "not": {
+        "properties": {
+          "beforeSha256": {
+            "const": null
+          },
+          "after": {
+            "const": null
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "runId",
+        "attempt",
+        "frameworkSha",
+        "sourceSha",
+        "verdict",
+        "phase",
+        "origin",
+        "reason",
+        "record",
+        "repair"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "runId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "frameworkSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "sourceSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "verdict": {
+          "enum": [
+            "verified",
+            "incompatible",
+            "rejected",
+            "unavailable",
+            "invalid",
+            "cancelled"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "setup",
+            "resolve",
+            "build",
+            "check",
+            "lookup",
+            "probe",
+            "judge",
+            "repair",
+            "record"
+          ]
+        },
+        "origin": {
+          "enum": [
+            "fresh",
+            "reused",
+            "none"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        },
+        "record": {
+          "enum": [
+            "none",
+            "registered",
+            "invalidated",
+            "deferred",
+            "failed"
+          ]
+        },
+        "repair": {
+          "enum": [
+            "none",
+            "blocked",
+            "checkpointed",
+            "draft",
+            "ready",
+            "failed"
+          ]
+        },
+        "reuseKey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "proof": {
+          "$ref": "#/$defs/file"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "verdict": {
+                "const": "verified"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "proof",
+              "reuseKey"
+            ],
+            "properties": {
+              "origin": {
+                "enum": [
+                  "fresh",
+                  "reused"
+                ]
+              },
+              "phase": {
+                "enum": [
+                  "lookup",
+                  "judge"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "reused"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "verified"
+              },
+              "record": {
+                "const": "none"
+              },
+              "repair": {
+                "const": "none"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "record": {
+                "const": "registered"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "verified"
+              },
+              "origin": {
+                "const": "fresh"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "record": {
+                "const": "invalidated"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "proof",
+              "reuseKey"
+            ],
+            "properties": {
+              "origin": {
+                "const": "fresh"
+              },
+              "verdict": {
+                "enum": [
+                  "rejected",
+                  "incompatible"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "repair": {
+                "enum": [
+                  "draft",
+                  "checkpointed",
+                  "ready"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "proof"
+            ],
+            "properties": {
+              "verdict": {
+                "const": "incompatible"
+              },
+              "origin": {
+                "const": "fresh"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "verdict": {
+                "const": "verified"
+              },
+              "origin": {
+                "const": "fresh"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "phase": {
+                "const": "judge"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "reused"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "phase": {
+                "const": "lookup"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "verdict": {
+                "const": "incompatible"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "proof"
+            ],
+            "properties": {
+              "phase": {
+                "enum": [
+                  "check",
+                  "judge"
+                ]
+              },
+              "origin": {
+                "const": "fresh"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "resolveRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "resolve"
+        },
+        "input": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "source"
+              ],
+              "properties": {
+                "source": {
+                  "const": "latest"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "source",
+                "url"
+              ],
+              "properties": {
+                "source": {
+                  "const": "explicit"
+                },
+                "url": {
+                  "type": "string",
+                  "pattern": "^https://[^\\s#]+$"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "resolveResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "resolve"
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "url",
+            "sourcePolicy"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^https://[^\\s#]+$"
+            },
+            "sourcePolicy": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "buildRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "build"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "candidate",
+            "variant",
+            "checkReport"
+          ],
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/candidate"
+            },
+            "variant": {
+              "const": "hosted"
+            },
+            "checkReport": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "buildResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "build"
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "module"
+          ],
+          "properties": {
+            "module": {
+              "$ref": "#/$defs/file"
+            },
+            "tools": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "checkRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "check"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "candidate"
+          ],
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/candidate"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "checkResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "check"
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "candidate",
+            "regression",
+            "checkKey",
+            "reason",
+            "report"
+          ],
+          "properties": {
+            "candidate": {
+              "enum": [
+                "matched",
+                "incompatible"
+              ]
+            },
+            "regression": {
+              "enum": [
+                "passed",
+                "partial",
+                "failed",
+                "unavailable"
+              ]
+            },
+            "checkKey": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "reason": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            },
+            "report": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "probeRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "probe"
+        },
+        "input": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "candidate",
+                "module",
+                "phase",
+                "checkReport"
+              ],
+              "properties": {
+                "candidate": {
+                  "$ref": "#/$defs/candidate"
+                },
+                "module": {
+                  "$ref": "#/$defs/file"
+                },
+                "phase": {
+                  "const": "off"
+                },
+                "checkReport": {
+                  "$ref": "#/$defs/file"
+                },
+                "tools": {
+                  "$ref": "#/$defs/file"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "candidate",
+                "module",
+                "phase",
+                "checkReport",
+                "baseline"
+              ],
+              "properties": {
+                "candidate": {
+                  "$ref": "#/$defs/candidate"
+                },
+                "module": {
+                  "$ref": "#/$defs/file"
+                },
+                "phase": {
+                  "const": "on"
+                },
+                "checkReport": {
+                  "$ref": "#/$defs/file"
+                },
+                "baseline": {
+                  "$ref": "#/$defs/file"
+                },
+                "tools": {
+                  "$ref": "#/$defs/file"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "probeResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "probe"
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "observations"
+          ],
+          "properties": {
+            "observations": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "judgeRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "judge"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "candidate",
+            "module",
+            "checkReport",
+            "baseline",
+            "enabled",
+            "deviceReport"
+          ],
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/candidate"
+            },
+            "module": {
+              "$ref": "#/$defs/file"
+            },
+            "checkReport": {
+              "$ref": "#/$defs/file"
+            },
+            "baseline": {
+              "$ref": "#/$defs/file"
+            },
+            "enabled": {
+              "$ref": "#/$defs/file"
+            },
+            "deviceReport": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "judgeResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "judge"
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "verdict",
+            "reason",
+            "proof"
+          ],
+          "properties": {
+            "verdict": {
+              "enum": [
+                "verified",
+                "incompatible",
+                "rejected",
+                "unavailable"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            },
+            "proof": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "lookupRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "lookup"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "candidate",
+            "checkReport",
+            "reuseKey"
+          ],
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/candidate"
+            },
+            "checkReport": {
+              "$ref": "#/$defs/file"
+            },
+            "reuseKey": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "lookupResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "lookup"
+        },
+        "output": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "hit"
+              ],
+              "properties": {
+                "hit": {
+                  "const": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "hit",
+                "proof",
+                "recordId"
+              ],
+              "properties": {
+                "hit": {
+                  "const": true
+                },
+                "proof": {
+                  "$ref": "#/$defs/file"
+                },
+                "recordId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "recordRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "record"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "candidate",
+            "action",
+            "reuseKey",
+            "proof",
+            "checkReport",
+            "targetSha"
+          ],
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/candidate"
+            },
+            "action": {
+              "enum": [
+                "register",
+                "invalidate"
+              ]
+            },
+            "reuseKey": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "proof": {
+              "$ref": "#/$defs/file"
+            },
+            "checkReport": {
+              "$ref": "#/$defs/file"
+            },
+            "targetSha": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "recordResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "record"
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "changes"
+          ],
+          "properties": {
+            "changes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/change"
+              },
+              "minItems": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "planRepairRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "planRepair"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "candidate",
+            "phase",
+            "checkReport",
+            "proof"
+          ],
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/candidate"
+            },
+            "phase": {
+              "enum": [
+                "check",
+                "judge"
+              ]
+            },
+            "checkReport": {
+              "$ref": "#/$defs/file"
+            },
+            "proof": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "planRepairResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "planRepair"
+        },
+        "output": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "eligible",
+                "reason"
+              ],
+              "properties": {
+                "eligible": {
+                  "const": false
+                },
+                "reason": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "eligible",
+                "context"
+              ],
+              "properties": {
+                "eligible": {
+                  "const": true
+                },
+                "context": {
+                  "$ref": "#/$defs/file"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "reviewPatchRequest": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "input"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "reviewPatch"
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "candidate",
+            "context",
+            "diff",
+            "checkReport"
+          ],
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/candidate"
+            },
+            "context": {
+              "$ref": "#/$defs/file"
+            },
+            "diff": {
+              "$ref": "#/$defs/file"
+            },
+            "checkReport": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "reviewPatchResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "output"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "const": "reviewPatch"
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "passed",
+            "reason",
+            "report"
+          ],
+          "properties": {
+            "passed": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            },
+            "report": {
+              "$ref": "#/$defs/file"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "errorResponse": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "appId",
+        "requestId",
+        "op",
+        "error"
+      ],
+      "properties": {
+        "protocol": {
+          "const": 1
+        },
+        "appId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,96}$"
+        },
+        "op": {
+          "enum": [
+            "resolve",
+            "build",
+            "check",
+            "probe",
+            "judge",
+            "lookup",
+            "record",
+            "planRepair",
+            "reviewPatch"
+          ]
+        },
+        "error": {
+          "$ref": "#/$defs/error"
+        }
+      },
+      "additionalProperties": false
+    },
+    "request": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/resolveRequest"
+        },
+        {
+          "$ref": "#/$defs/buildRequest"
+        },
+        {
+          "$ref": "#/$defs/checkRequest"
+        },
+        {
+          "$ref": "#/$defs/probeRequest"
+        },
+        {
+          "$ref": "#/$defs/judgeRequest"
+        },
+        {
+          "$ref": "#/$defs/lookupRequest"
+        },
+        {
+          "$ref": "#/$defs/recordRequest"
+        },
+        {
+          "$ref": "#/$defs/planRepairRequest"
+        },
+        {
+          "$ref": "#/$defs/reviewPatchRequest"
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/resolveResponse"
+        },
+        {
+          "$ref": "#/$defs/buildResponse"
+        },
+        {
+          "$ref": "#/$defs/checkResponse"
+        },
+        {
+          "$ref": "#/$defs/probeResponse"
+        },
+        {
+          "$ref": "#/$defs/judgeResponse"
+        },
+        {
+          "$ref": "#/$defs/lookupResponse"
+        },
+        {
+          "$ref": "#/$defs/recordResponse"
+        },
+        {
+          "$ref": "#/$defs/planRepairResponse"
+        },
+        {
+          "$ref": "#/$defs/reviewPatchResponse"
+        },
+        {
+          "$ref": "#/$defs/errorResponse"
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/profile"
+    },
+    {
+      "$ref": "#/$defs/history"
+    },
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    },
+    {
+      "$ref": "#/$defs/result"
+    }
+  ]
+}

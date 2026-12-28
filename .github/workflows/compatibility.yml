@@ -1,0 +1,357 @@
+name: Verify module compatibility
+on:
+  workflow_call:
+    inputs:
+      app_id:
+        required: true
+        type: string
+      operation:
+        type: string
+        default: verify
+      force_runtime:
+        type: boolean
+        default: false
+      apk_url:
+        type: string
+        default: ''
+      module_run_id:
+        type: string
+        default: ''
+      module_artifact:
+        type: string
+        default: ''
+      candidate_mode:
+        type: string
+        default: latest
+      checkpoint_key:
+        type: string
+        default: ''
+      checkpoint_run_id:
+        type: string
+        default: ''
+      candidate_artifact:
+        type: string
+        default: ''
+      source_head:
+        type: string
+        default: ''
+      pending_adaptation:
+        type: boolean
+        default: false
+      runtime_consent:
+        type: boolean
+        default: false
+      regression_cache_prefix:
+        type: string
+        default: ''
+      ndk:
+        type: boolean
+        default: false
+    secrets:
+      RUNTIME_TARGET:
+        required: false
+    outputs:
+      verdict:
+        value: ${{ jobs.result.outputs.verdict }}
+      origin:
+        value: ${{ jobs.result.outputs.origin }}
+      proposal_sha:
+        value: ${{ jobs.result.outputs.proposal_sha }}
+      result_artifact:
+        value: ${{ jobs.result.outputs.result_artifact }}
+      eligible:
+        value: ${{ jobs.result.outputs.eligible }}
+      acceptance_reused:
+        value: ${{ jobs.prepare.outputs.acceptance_reused }}
+      candidate_status:
+        value: ${{ jobs.prepare.outputs.candidate_status }}
+      candidate_artifact:
+        value: ${{ jobs.result.outputs.adaptation_artifact || format('runtime-candidate-report-input-{0}', inputs.app_id) }}
+      validation_outcome:
+        value: ${{ jobs.result.outputs.validation_outcome }}
+      badge_outcome:
+        value: ${{ jobs.result.outputs.badge_outcome }}
+      badge_candidate_status:
+        value: ${{ jobs.result.outputs.badge_candidate_status || jobs.prepare.outputs.candidate_status }}
+      badge_version_name:
+        value: ${{ jobs.prepare.outputs.version_name }}
+      badge_version_code:
+        value: ${{ jobs.prepare.outputs.version_code }}
+      badge_candidate_sha256:
+        value: ${{ jobs.prepare.outputs.candidate_sha }}
+      badge_regression_outcome:
+        value: ${{ jobs.result.outputs.badge_regression_outcome || jobs.prepare.outputs.regression }}
+      badge_check_outcome:
+        value: ${{ jobs.result.outputs.badge_check_outcome }}
+      badge_build_outcome:
+        value: ${{ jobs.result.outputs.badge_build_outcome }}
+      badge_runtime_environment:
+        value: ${{ jobs.result.outputs.badge_runtime_environment }}
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  APP_ID: ${{ inputs.app_id }}
+  OPERATION: ${{ inputs.operation }}
+  APK_URL: ${{ inputs.apk_url }}
+  MODULE_RUN_ID: ${{ inputs.module_run_id }}
+  MODULE_ARTIFACT: ${{ inputs.module_artifact }}
+  CANDIDATE_MODE: ${{ inputs.candidate_mode }}
+  CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
+  CHECKPOINT_KEY: ${{ inputs.checkpoint_key }}
+  CHECKPOINT_RUN_ID: ${{ inputs.checkpoint_run_id }}
+  SOURCE_HEAD: ${{ inputs.source_head }}
+  FORCE_RUNTIME: ${{ inputs.force_runtime }}
+  PENDING_ADAPTATION: ${{ inputs.pending_adaptation }}
+  RUNTIME_CONSENT: ${{ inputs.runtime_consent }}
+  PYTHONPATH: ${{ github.workspace }}/.module-ci
+  PYTHONDONTWRITEBYTECODE: '1'
+  APK_DOWNLOAD_DIAGNOSTICS: ${{ github.workspace }}/work/download-diagnostics
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    outputs:
+      state_sha: ${{ steps.prepare.outputs.state_sha }}
+      runtime: ${{ steps.prepare.outputs.runtime }}
+      candidate_status: ${{ steps.prepare.outputs.candidate_status }}
+      acceptance_reused: ${{ steps.prepare.outputs.acceptance_reused }}
+      artifact_prefix: ${{ steps.prepare.outputs.artifact_prefix }}
+      version_name: ${{ steps.prepare.outputs.version_name }}
+      version_code: ${{ steps.prepare.outputs.version_code }}
+      candidate_sha: ${{ steps.prepare.outputs.candidate_sha }}
+      regression: ${{ steps.prepare.outputs.regression }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_head || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .module-ci
+          persist-credentials: false
+      - name: Prepare locked DexKit dependencies
+        working-directory: .module-ci
+        run: |
+          echo "FRAMEWORK_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          sudo /usr/bin/python3 -B -m module_ci.prepare_dexkit_system_deps --lock gradle/dexkit-lock.json --install
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-jsonschema
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+      - name: Prepare Android tools
+        env:
+          NDK: ${{ inputs.ndk }}
+        run: |
+          sdkmanager 'cmdline-tools;latest' 'platforms;android-37.2' 'build-tools;37.0.0'
+          if [[ "$NDK" == true ]]; then sdkmanager 'ndk;29.0.14206865'; fi
+      - uses: actions/cache@v5
+        if: inputs.regression_cache_prefix != ''
+        with:
+          path: build/regression-cache
+          key: ${{ inputs.regression_cache_prefix }}${{ hashFiles('compatibility/regression.json') }}
+          restore-keys: ${{ inputs.regression_cache_prefix }}
+      - name: Download the pinned adaptation input
+        if: inputs.candidate_mode == 'checkpoint'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          path: ${{ runner.temp }}/pinned-adaptation
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
+      - name: Select pinned input cache
+        id: pinned
+        if: inputs.candidate_mode == 'checkpoint'
+        run: /usr/bin/python3 -m ci.adapter select-checkpoint
+      - name: Restore pinned APK cache
+        if: inputs.candidate_mode == 'checkpoint'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.pinned.outputs.cache_dir }}
+          key: ${{ steps.pinned.outputs.cache_key }}
+          restore-keys: ${{ steps.pinned.outputs.legacy_cache_key }}
+      - name: Select exact module artifact
+        id: module
+        if: inputs.module_run_id != ''
+        run: /usr/bin/python3 -m ci.adapter module-artifact
+      - uses: actions/download-artifact@v8
+        if: inputs.module_run_id != ''
+        with:
+          name: ${{ steps.module.outputs.name }}
+          run-id: ${{ inputs.module_run_id }}
+          github-token: ${{ github.token }}
+          path: work/runtime-smoke/module
+      - uses: actions/download-artifact@v8
+        if: inputs.candidate_mode == 'artifact'
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          run-id: ${{ inputs.module_run_id }}
+          github-token: ${{ github.token }}
+          path: work/runtime-smoke
+      - name: Check candidate and historical APKs before preparing the module
+        id: prepare
+        run: /usr/bin/python3 -m module_ci.command prepare
+      - name: Confirm reusable runtime acceptance
+        if: steps.prepare.outputs.acceptance_reused == 'true'
+        run: echo '复用历史运行验收，本轮未启动设备。' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.prepare.outputs.badge_artifact != ''
+        with:
+          name: ${{ steps.prepare.outputs.badge_artifact }}
+          path: work/module-ci/badge/
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: steps.prepare.outputs.runtime == 'true'
+        with:
+          name: runtime-redroid-inputs-${{ inputs.app_id }}
+          path: work/module-ci/inputs/
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runtime-candidate-report-input-${{ inputs.app_id }}
+          path: work/module-ci/report/
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: download-diagnostics-${{ inputs.app_id }}-${{ inputs.candidate_mode }}
+          path: work/download-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  smoke:
+    needs: prepare
+    if: needs.prepare.outputs.runtime == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    outputs:
+      observation_sha: ${{ steps.probe.outputs.observation_sha }}
+      probe_outcome: ${{ steps.probe.outcome }}
+    env:
+      STATE_SHA: ${{ needs.prepare.outputs.state_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .module-ci
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: runtime-redroid-inputs-${{ inputs.app_id }}
+          path: work/runtime-smoke
+      - uses: actions/cache/restore@v5
+        if: inputs.regression_cache_prefix != ''
+        with:
+          path: build/regression-cache
+          key: ${{ inputs.regression_cache_prefix }}${{ hashFiles('compatibility/regression.json') }}
+          restore-keys: ${{ inputs.regression_cache_prefix }}
+      - name: Prepare native ARM64 device tools
+        run: |
+          echo "FRAMEWORK_SHA=$(git -C .module-ci rev-parse HEAD)" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends adb kmod ffmpeg tesseract-ocr tesseract-ocr-chi-sim 7zip python3-jsonschema
+      - name: Verify disabled and enabled behavior on a single device
+        id: probe
+        env:
+          RUNTIME_TARGET: ${{ secrets.RUNTIME_TARGET }}
+        run: /usr/bin/python3 -m module_ci.command probe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ needs.prepare.outputs.artifact_prefix }}-${{ inputs.app_id }}-runtime-smoke
+          path: work/module-ci/evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  result:
+    needs: [prepare, smoke]
+    if: "!cancelled() && needs.prepare.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      result_artifact: ${{ steps.artifact.outputs.artifact-id }}
+      verdict: ${{ steps.judge.outputs.verdict }}
+      origin: ${{ steps.judge.outputs.origin }}
+      eligible: ${{ steps.judge.outputs.eligible }}
+      proposal_sha: ${{ steps.judge.outputs.proposal_sha }}
+      validation_outcome: ${{ steps.judge.outputs.validation_outcome }}
+      adaptation_artifact: ${{ steps.judge.outputs.adaptation_artifact }}
+      badge_outcome: ${{ steps.judge.outputs.badge_outcome }}
+      badge_candidate_status: ${{ steps.judge.outputs.badge_candidate_status }}
+      badge_regression_outcome: ${{ steps.judge.outputs.badge_regression_outcome }}
+      badge_check_outcome: ${{ steps.judge.outputs.badge_check_outcome }}
+      badge_build_outcome: ${{ steps.judge.outputs.badge_build_outcome }}
+      badge_runtime_environment: ${{ steps.judge.outputs.badge_runtime_environment }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_head || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .module-ci
+          persist-credentials: false
+      - run: |
+          echo "FRAMEWORK_SHA=$(git -C .module-ci rev-parse HEAD)" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-jsonschema
+      - uses: actions/download-artifact@v8
+        with:
+          name: runtime-candidate-report-input-${{ inputs.app_id }}
+          path: work/runtime-smoke
+      - uses: actions/download-artifact@v8
+        if: needs.prepare.outputs.runtime == 'true'
+        continue-on-error: true
+        with:
+          name: ${{ needs.prepare.outputs.artifact_prefix }}-${{ inputs.app_id }}-runtime-smoke
+          path: work/runtime-smoke
+      - name: Verify evidence and propose permitted record updates
+        id: judge
+        env:
+          STATE_SHA: ${{ needs.prepare.outputs.state_sha }}
+          OBSERVATION_SHA: ${{ needs.smoke.outputs.observation_sha }}
+          PROBE_OUTCOME: ${{ needs.smoke.outputs.probe_outcome || needs.smoke.result }}
+        run: /usr/bin/python3 -m module_ci.command judge
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled() && steps.judge.outputs.proposal_sha != ''"
+        with:
+          name: module-ci-record-${{ inputs.app_id }}
+          path: work/module-ci/proposal/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        if: steps.judge.outputs.adaptation_artifact != ''
+        with:
+          name: ${{ steps.judge.outputs.adaptation_artifact }}
+          path: work/module-ci/adaptation/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        id: artifact
+        if: always()
+        with:
+          name: module-ci-result-${{ inputs.app_id }}-${{ inputs.candidate_mode }}-${{ github.run_attempt }}
+          path: work/module-ci/result/
+          if-no-files-found: warn
+          retention-days: 14
