@@ -29,12 +29,25 @@ LSPosed 模块的兼容性验收工作流。业务仓库持有触发器、应用
 | `open_device`、`probe` | 建立应用会话，控制开关，记录原生和启用后的观测 |
 | `judge` | 区分通过、确证不兼容、业务失败和环境不可用 |
 | `record` | 在副本内生成变更提案，保持历史格式 |
+| `planRepair` | 复核失败证明、验收历史和业务限制，返回是否允许适配以及本轮上下文 |
+| `reviewPatch` | 校验修复前后的宿主身份、实际差异及新检查报告，返回专项检查结论 |
 
 `validation_inputs` 给出业务源码、规则、构建配置、样本和模式身份。框架将当前工具 SHA、实测包和检查结果一并纳入复用条件。`runtime_files`、`report_files`、`evidence_files` 指定阶段间允许传递的文件，`restore` 恢复不宜上传的本地输入。`metadata` 和 `outcome` 提供原有徽章与下游工作流需要的字段。断点和独立复验使用 `replay` 重放固定输入。
 
+## 自动适配接口
+
+调用方只在受信的 `adapt` 任务中使用修复工具。检查阶段返回 `eligible=true` 时，仓库自行核对候选规则和未完成任务。首次适配无需预先创建 Issue。恢复任务时沿用已核对的应用、APK 集和断点。
+
+- `module_ci.managed` 的 `version` 输出固定 CLI 版本。`restore`、`persist` 和 `remove` 分步处理当前仓库的登录文件。仅在 `codex-managed-auth` 环境中恢复认证和写回刷新结果，写回步骤单独持有本仓库的令牌。
+- `module_ci.codex_goal` 管理受限模型进程、认证检查、会话恢复、逐轮断点和复验失败后的继续处理。`MODULE_CI_MODEL`、`MODULE_CI_EFFORT` 可覆盖默认值。业务仓库的 `ci.repair` 实现 `DeviceRelay`、`runtime_tools`、`runtime_objective` 和 `verify`，限定设备操作、业务目标与补丁验收。
+- `planRepair` 仅在受信 `adapt` 得到新的不兼容证据且历史检查符合策略时执行。已登记的候选可由业务层直接拦截。只有 `eligible=true` 的调用才会返回 `repair_sha`。从 `result_artifact` 对应的产物读取 `repair/`，由控制器保留原始内容。断点恢复也要再次检查本轮候选。
+- 调用者在修复后的静态回归和构建通过后运行 `python3 -m module_ci.review --checkout <受信源码> --plan <repair 目录> --patch <差异> --report <新报告>`。保留原始 GitHub 运行身份，设置 `APP_ID`、`FRAMEWORK_SHA`、`OPERATION=adapt` 和 `REPAIR_SHA`。框架在临时索引重建提交树，校验路径、类型和业务报告，输出 `reviewed_tree`。发布时必须把该值传给 `publish_draft` 的 `expected_tree` 参数。
+- `module_ci.publication.Tracking` 按本仓标签和候选身份识别原有任务。业务仓库生成说明、检查补丁并授权后，`recover_draft` 对照已登记的提交树恢复中断的发布，`publish_draft` 创建或更新草稿。只有业务仓库在独立作业复验同一提交、候选与模块通过后才能转为可审阅。
+- 同一轮的独立复验使用带 `independent-` 前缀的输入和设备证据。准备和判定使用待验提交，设备控制程序来自触发工作流的受信提交。判断时核对工作流运行、应用、框架提交、源提交和工件摘要。设备准备失败时仅输出阶段、固定错误码以及业务方明确允许的诊断文件。
+
 ## 本地检查
 
-Python 3.11 以上、jsonschema 4.10 以上以及 age。运行 `python3 -m unittest discover -v` 和 `actionlint`。设备验收另需支持 Binder 的原生 ARM64 Linux、Docker、ADB、7-Zip 和业务测试所需的依赖。
+Python 3.11 以上、jsonschema 4.10 以上、PyYAML 以及 age。运行 `python3 -m unittest discover -v` 和 `actionlint`。设备验收另需支持 Binder 的原生 ARM64 Linux、Docker、ADB、7-Zip 和业务测试所需的依赖。
 
 ## 许可与来源
 

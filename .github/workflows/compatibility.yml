@@ -59,6 +59,8 @@ on:
         value: ${{ jobs.result.outputs.proposal_sha }}
       result_artifact:
         value: ${{ jobs.result.outputs.result_artifact }}
+      repair_sha:
+        value: ${{ jobs.result.outputs.repair_sha }}
       eligible:
         value: ${{ jobs.result.outputs.eligible }}
       acceptance_reused:
@@ -66,13 +68,13 @@ on:
       candidate_status:
         value: ${{ jobs.prepare.outputs.candidate_status }}
       candidate_artifact:
-        value: ${{ jobs.result.outputs.adaptation_artifact || format('runtime-candidate-report-input-{0}', inputs.app_id) }}
+        value: ${{ jobs.result.outputs.adaptation_artifact || format('{0}runtime-candidate-report-input-{1}', inputs.candidate_mode == 'artifact' && 'independent-' || '', inputs.app_id) }}
       validation_outcome:
         value: ${{ jobs.result.outputs.validation_outcome }}
       badge_outcome:
-        value: ${{ jobs.result.outputs.badge_outcome }}
+        value: ${{ jobs.result.outputs.badge_outcome || jobs.prepare.outputs.badge_outcome }}
       badge_candidate_status:
-        value: ${{ jobs.result.outputs.badge_candidate_status || jobs.prepare.outputs.candidate_status }}
+        value: ${{ jobs.result.outputs.badge_candidate_status || jobs.prepare.outputs.badge_candidate_status || jobs.prepare.outputs.candidate_status }}
       badge_version_name:
         value: ${{ jobs.prepare.outputs.version_name }}
       badge_version_code:
@@ -80,13 +82,13 @@ on:
       badge_candidate_sha256:
         value: ${{ jobs.prepare.outputs.candidate_sha }}
       badge_regression_outcome:
-        value: ${{ jobs.result.outputs.badge_regression_outcome || jobs.prepare.outputs.regression }}
+        value: ${{ jobs.result.outputs.badge_regression_outcome || jobs.prepare.outputs.badge_regression_outcome || jobs.prepare.outputs.regression }}
       badge_check_outcome:
-        value: ${{ jobs.result.outputs.badge_check_outcome }}
+        value: ${{ jobs.result.outputs.badge_check_outcome || jobs.prepare.outputs.badge_check_outcome }}
       badge_build_outcome:
-        value: ${{ jobs.result.outputs.badge_build_outcome }}
+        value: ${{ jobs.result.outputs.badge_build_outcome || jobs.prepare.outputs.badge_build_outcome }}
       badge_runtime_environment:
-        value: ${{ jobs.result.outputs.badge_runtime_environment }}
+        value: ${{ jobs.result.outputs.badge_runtime_environment || jobs.prepare.outputs.badge_runtime_environment }}
 
 permissions:
   contents: read
@@ -115,6 +117,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     outputs:
+      badge_outcome: ${{ steps.prepare.outputs.badge_outcome }}
+      badge_check_outcome: ${{ steps.prepare.outputs.badge_check_outcome }}
+      badge_build_outcome: ${{ steps.prepare.outputs.badge_build_outcome }}
+      badge_candidate_status: ${{ steps.prepare.outputs.badge_candidate_status }}
+      badge_regression_outcome: ${{ steps.prepare.outputs.badge_regression_outcome }}
+      badge_runtime_environment: ${{ steps.prepare.outputs.badge_runtime_environment }}
       state_sha: ${{ steps.prepare.outputs.state_sha }}
       runtime: ${{ steps.prepare.outputs.runtime }}
       candidate_status: ${{ steps.prepare.outputs.candidate_status }}
@@ -215,13 +223,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: steps.prepare.outputs.runtime == 'true'
         with:
-          name: runtime-redroid-inputs-${{ inputs.app_id }}
+          name: ${{ inputs.candidate_mode == 'artifact' && 'independent-' || '' }}runtime-redroid-inputs-${{ inputs.app_id }}
           path: work/module-ci/inputs/
           retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: runtime-candidate-report-input-${{ inputs.app_id }}
+          name: ${{ inputs.candidate_mode == 'artifact' && 'independent-' || '' }}runtime-candidate-report-input-${{ inputs.app_id }}
           path: work/module-ci/report/
           retention-days: 7
           if-no-files-found: error
@@ -256,7 +264,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: runtime-redroid-inputs-${{ inputs.app_id }}
+          name: ${{ inputs.candidate_mode == 'artifact' && 'independent-' || '' }}runtime-redroid-inputs-${{ inputs.app_id }}
           path: work/runtime-smoke
       - uses: actions/cache/restore@v5
         if: inputs.regression_cache_prefix != ''
@@ -274,10 +282,18 @@ jobs:
         env:
           RUNTIME_TARGET: ${{ secrets.RUNTIME_TARGET }}
         run: /usr/bin/python3 -m module_ci.command probe
+      - name: Preserve device download diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: download-diagnostics-${{ inputs.app_id }}-runtime-${{ inputs.candidate_mode }}
+          path: work/download-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ needs.prepare.outputs.artifact_prefix }}-${{ inputs.app_id }}-runtime-smoke
+          name: ${{ inputs.candidate_mode == 'artifact' && 'independent-' || '' }}${{ needs.prepare.outputs.artifact_prefix }}-${{ inputs.app_id }}-runtime-smoke
           path: work/module-ci/evidence/
           if-no-files-found: warn
           retention-days: 14
@@ -292,6 +308,7 @@ jobs:
       verdict: ${{ steps.judge.outputs.verdict }}
       origin: ${{ steps.judge.outputs.origin }}
       eligible: ${{ steps.judge.outputs.eligible }}
+      repair_sha: ${{ steps.judge.outputs.repair_sha }}
       proposal_sha: ${{ steps.judge.outputs.proposal_sha }}
       validation_outcome: ${{ steps.judge.outputs.validation_outcome }}
       adaptation_artifact: ${{ steps.judge.outputs.adaptation_artifact }}
@@ -318,14 +335,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-jsonschema
       - uses: actions/download-artifact@v8
         with:
-          name: runtime-candidate-report-input-${{ inputs.app_id }}
+          name: ${{ inputs.candidate_mode == 'artifact' && 'independent-' || '' }}runtime-candidate-report-input-${{ inputs.app_id }}
           path: work/runtime-smoke
       - uses: actions/download-artifact@v8
         if: needs.prepare.outputs.runtime == 'true'
         continue-on-error: true
         with:
-          name: ${{ needs.prepare.outputs.artifact_prefix }}-${{ inputs.app_id }}-runtime-smoke
-          path: work/runtime-smoke
+          name: ${{ inputs.candidate_mode == 'artifact' && 'independent-' || '' }}${{ needs.prepare.outputs.artifact_prefix }}-${{ inputs.app_id }}-runtime-smoke
+          path: work
       - name: Verify evidence and propose permitted record updates
         id: judge
         env:

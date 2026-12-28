@@ -1,6 +1,6 @@
 """One compatibility pipeline. APK matching and historical regression precede every build."""
 from .contract import Fault, fingerprint, invoke, message, validate, verify_response
-from .policy import decision
+from .policy import decision, repair_allowed
 
 
 class Pipeline:
@@ -49,6 +49,18 @@ class Pipeline:
         state['build'] = self.call('build', **inputs, variant='hosted')
         self.candidate(candidate)
         return state
+
+    def plan_repair(self, state):
+        if not repair_allowed(self.run, self.profile, state['verdict']):
+            return None
+        check = state['check']
+        static = decision(self.profile, check['candidate'], check['regression'])
+        expected = {'check': 'incompatible', 'judge': 'matched'}
+        if state['origin'] != 'fresh' or static != expected.get(state['phase']):
+            raise ValueError('A repair requires a fresh rejection after historical checks')
+        self.candidate(state['candidate'])
+        return self.call('planRepair', phase=state['phase'], candidate=state['candidate'],
+                         checkReport=check['report'], proof=state['proof'])
 
     def probe(self, state, device):
         if state['verdict'] != 'matched' or state['phase'] != 'check':
