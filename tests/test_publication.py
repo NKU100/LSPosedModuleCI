@@ -39,7 +39,8 @@ class PublicationTests(unittest.TestCase):
 
     def test_new_draft_never_marks_ready_and_existing_branch_is_leased(self):
         with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run, \
-                patch('subprocess.check_output',return_value=b'e'*40):
+                patch('subprocess.check_output',return_value=b'e'*40), \
+                patch('module_ci.publication.patch_tree', return_value='e'*40):
             directory = Path(tmp)
             gh = Mock(return_value='url')
             for prior in [None, dict(self.pr,url='url',isDraft=False)]:
@@ -61,7 +62,8 @@ class PublicationTests(unittest.TestCase):
 
     def test_replaced_patch_never_changes_a_pr_or_pushes(self):
         with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run, \
-                patch('subprocess.check_output', return_value=b'c'*40):
+                patch('subprocess.check_output', return_value=b'c'*40), \
+                patch('module_ci.publication.patch_tree', return_value='c'*40):
             directory = Path(tmp)
             for expected in ('', 'd'*40):
                 gh = Mock()
@@ -71,3 +73,15 @@ class PublicationTests(unittest.TestCase):
                                   ('test','test@example.invalid'), gh, expected_tree=expected)
                 self.assertFalse(any(r.args[0][1] in ('commit', 'push') for r in run.call_args_list))
                 gh.assert_not_called()
+
+    def test_failed_draft_conversion_leaves_the_checkout_on_its_original_branch(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('subprocess.run') as run, \
+                patch('subprocess.check_output', return_value=b'a'*40), \
+                patch('module_ci.publication.patch_tree', return_value='a'*40):
+            directory = Path(tmp)
+            gh = Mock(side_effect=RuntimeError('draft failed'))
+            with self.assertRaisesRegex(RuntimeError, 'draft failed'):
+                publish_draft('owner/module', directory, directory, 'adapt/key',
+                              dict(self.pr, url='url', isDraft=False), 'title', directory/'body',
+                              ('test', 'test@example.invalid'), gh, expected_tree='a'*40)
+            run.assert_not_called()

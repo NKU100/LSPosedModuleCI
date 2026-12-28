@@ -169,12 +169,14 @@ def publish_draft(repo, checkout, directory, branch, previous_pr, title, body, a
     existing_pr = previous_pr['url'] if previous_pr else ''
     if not re.fullmatch('[a-f0-9]{40}', expected_tree or ''):
         raise ValueError('Missing reviewed tree')
+    if previous_pr and not previous_pr.get('isDraft'):
+        if patch_tree(checkout, 'HEAD', directory / 'adaptation.patch') != expected_tree:
+            raise ValueError('Proposed patch differs from reviewed tree')
+        gh('pr', 'ready', existing_pr, '--repo', repo, '--undo')
     subprocess.run(["git", "switch", "--no-track", "-c", branch], cwd=checkout, check=True)
     subprocess.run(["git", "apply", "--index", str(directory / "adaptation.patch")], cwd=checkout, check=True)
     if subprocess.check_output(['git', 'write-tree'], cwd=checkout).decode().strip() != expected_tree:
         raise ValueError('Staged patch differs from reviewed tree')
-    if previous_pr and not previous_pr.get('isDraft'):
-        gh('pr', 'ready', existing_pr, '--repo', repo, '--undo')
     subprocess.run(["git", "config", "user.name", author[0]], cwd=checkout, check=True)
     subprocess.run(["git", "config", "user.email", author[1]], cwd=checkout, check=True)
     subprocess.run(["git", "commit", "-m", title], cwd=checkout, check=True)
