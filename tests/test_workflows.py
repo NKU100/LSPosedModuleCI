@@ -24,3 +24,30 @@ class WorkflowIntegrationTests(unittest.TestCase):
             import shutil
             shutil.copytree(source / transfer_root('smoke', 'upload'), target / transfer_root('result','download'))
             self.assertTrue((target / ROOT / 'observations.json').is_file())
+
+    def test_independent_patch_artifacts_cannot_shadow_initial_evidence(self):
+        jobs = yaml.safe_load((Path(__file__).parents[1] / '.github/workflows/compatibility.yml').read_text())['jobs']
+        producers = {s['with']['name'] for job in jobs.values() for s in job['steps']
+                     if s.get('uses','').startswith('actions/upload-artifact')}
+        consumers = {s['with']['name'] for job in jobs.values() for s in job['steps']
+                     if s.get('uses','').startswith('actions/download-artifact')}
+        for name in ('runtime-candidate-report-input-', 'runtime-redroid-inputs-', '-runtime-smoke'):
+            artifact, = [key for key in producers if name in key]
+            self.assertIn(artifact, consumers)
+            self.assertIn('candidate_mode', artifact)
+            self.assertIn('independent-', artifact)
+        for field in ('badge_outcome', 'badge_build_outcome', 'badge_check_outcome'):
+            self.assertIn(field, jobs['prepare']['outputs'])
+
+    def test_independent_runtime_uses_the_tested_source(self):
+        jobs = yaml.safe_load((Path(__file__).parents[1] / '.github/workflows/compatibility.yml').read_text())['jobs']
+        for stage in ('prepare','smoke','result'):
+            checkout = next(step for step in jobs[stage]['steps']
+                            if step.get('uses','').startswith('actions/checkout'))
+            if stage == 'smoke':
+                # The device runs the original controller against the independently built module.
+                self.assertNotIn('source_head', checkout['with']['ref'])
+                self.assertIn('github.sha', checkout['with']['ref'])
+            else:
+                self.assertIn('inputs.source_head || github.sha', checkout['with']['ref'])
+            self.assertFalse(checkout['with']['persist-credentials'])

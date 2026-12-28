@@ -8,7 +8,6 @@ from pathlib import Path, PurePosixPath
 import re
 import uuid
 
-from jsonschema import Draft202012Validator
 
 
 class Fault(RuntimeError):
@@ -35,6 +34,7 @@ SCHEMA = loads(Path(__file__).with_name('contract.schema.json').read_text())
 
 @lru_cache
 def validator(name):
+    from jsonschema import Draft202012Validator
     return Draft202012Validator({'$defs': SCHEMA['$defs'], '$ref': '#/$defs/' + name})
 
 

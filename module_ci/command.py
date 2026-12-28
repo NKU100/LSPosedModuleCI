@@ -33,7 +33,8 @@ def admission(profile):
                                      or env.get('SOURCE_HEAD')):
         raise ValueError('Expected pinned checkpoint run, key and candidate')
     if run.mode == 'artifact' and (not re.fullmatch('[0-9a-f]{40}', env.get('SOURCE_HEAD', ''))
-                                   or not env.get('CANDIDATE_ARTIFACT')):
+                                   or not env.get('CANDIDATE_ARTIFACT') or env.get('CHECKPOINT_RUN_ID')
+                                   or env.get('CHECKPOINT_KEY')):
         raise ValueError('Independent verification requires the exact source commit')
     return run
 
@@ -60,6 +61,8 @@ def handoff(ctx, path, payload):
 
 
 def restore(ctx, path, expected=None):
+    if not expected and os.getenv('GITHUB_ACTIONS') == 'true':
+        raise ValueError('Missing artifact digest from producer job')
     if expected:
         ctx.verify({'path': path, 'sha256': expected})
     data = loads(relative(ctx.inputs, path).read_text())
@@ -157,18 +160,30 @@ def probe(flow, out):
     state = restore(ctx, 'state.json', os.getenv('STATE_SHA'))
     if state['verdict'] != 'matched' or 'build' not in state:
         raise ValueError('No device work was authorized')
-    app.restore(ctx, state)
-    flow.candidate(state['candidate'])
-    for ref in references(state['build']):
-        ctx.verify(ref)
-    environment = Probe(ctx.outputs)
     evidence = ARTIFACT / 'evidence/runtime-smoke'
+    stage = 'restore'
     try:
-        with environment.session(), app.open_device(ctx, environment, state) as device:
-            runtime = flow.probe(state, device)
+        app.restore(ctx, state)
+        flow.candidate(state['candidate'])
+        for ref in references(state['build']):
+            ctx.verify(ref)
+        stage = 'boot'
+        environment = Probe(ctx.outputs)
+        with environment.session():
+            stage = 'setup'
+            with app.open_device(ctx, environment, state) as device:
+                stage = 'probe'
+                runtime = flow.probe(state, device)
+        stage = 'handoff'
         ref = handoff(ctx, 'observations.json', runtime)
         transfer(ctx, evidence, ['observations.json', *(r['path'] for r in references(runtime))])
         output(out, observation_sha=ref['sha256'])
+    except Exception as error:
+        # Exception messages can contain signed URLs or a private scenario identifier.
+        reason = error.code if isinstance(error, Fault) and re.fullmatch('[A-Z][A-Z0-9_]{0,63}', error.code) else 'PROBE_UNAVAILABLE'
+        ctx.write('probe-failure.json', dict(stage=stage, reason=reason))
+        transfer(ctx, evidence, ['probe-failure.json'])
+        raise
     finally:
         transfer(ctx, evidence, app.evidence_files(ctx))
 
@@ -179,6 +194,11 @@ def judge(flow, out):
     if state['verdict'] == 'matched':
         if not ctx.file('observations.json').is_file() or os.getenv('PROBE_OUTCOME', 'success') != 'success':
             state = dict(state, verdict='unavailable', phase='probe', origin='none', reason='PROBE_UNAVAILABLE')
+            if ctx.file('probe-failure.json').is_file():
+                state['proof'] = ctx.ref('probe-failure.json')
+                failure = ctx.read(state['proof'])
+                if re.fullmatch('[A-Z][A-Z0-9_]{0,63}', failure['reason']):
+                    state['reason'] = failure['reason']
         else:
             runtime = restore(ctx, 'observations.json', os.getenv('OBSERVATION_SHA'))
             state = flow.judge(state, runtime)
@@ -229,7 +249,12 @@ def main():
     app = importlib.import_module('ci.adapter').APPS[profile['appId']]
     flow = Pipeline(ctx, app, run)
     if stage == 'prepare':
-        prepare(flow, out)
+        try:
+            prepare(flow, out)
+        except Exception:
+            if hasattr(app, 'prepare_error'):
+                output(out, **app.prepare_error(ctx))
+            raise
     elif stage == 'probe':
         probe(flow, out)
     elif not judge(flow, out):

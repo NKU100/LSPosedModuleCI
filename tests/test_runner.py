@@ -59,3 +59,41 @@ class RunnerTests(TestCase):
         for lines in [cert+'\nSigner #2 certificate SHA-256 digest: '+'b'*64, '', cert.replace('a'*64, 'f'*64)]:
             with self.assertRaises(ValueError):
                 signer(lines, PROFILE)
+
+    def test_standalone_host_and_apk_tools_need_no_jsonschema_install(self):
+        import subprocess
+        import sys
+        subprocess.run([sys.executable, '-S', '-c',
+                        'from module_ci import apk_inputs, redroid, adaptation, prepare_dexkit'], check=True)
+
+    def test_artifact_and_checkpoint_inputs_cannot_be_combined(self):
+        inputs = dict(ENV, OPERATION='verify', CANDIDATE_MODE='artifact', SOURCE_HEAD='f'*40,
+                      CANDIDATE_ARTIFACT='candidate', MODULE_RUN_ID='83')
+        with patch.dict(os.environ, inputs, clear=True):
+            admission(PROFILE)
+            for key in ('CHECKPOINT_KEY', 'CHECKPOINT_RUN_ID'):
+                with patch.dict(os.environ, {key:'12'}), self.assertRaises(ValueError):
+                    admission(PROFILE)
+
+    def test_job_bindings_cannot_be_omitted_on_github(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, dict(ENV, GITHUB_ACTIONS='true'), clear=True):
+            ctx = Context(Path(tmp), Path(tmp), PROFILE)
+            ref = handoff(ctx, 'state.json', {'verdict': 'matched'})
+            self.assertEqual(restore(ctx, 'state.json', ref['sha256']), {'verdict': 'matched'})
+            with self.assertRaises(ValueError):
+                restore(ctx, 'state.json', '')
+
+    def test_device_setup_failures_always_have_a_private_data_free_artifact(self):
+        from types import SimpleNamespace
+        from module_ci import command
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True):
+            root = Path(tmp)
+            ctx = Context(root, root, PROFILE)
+            handoff(ctx,'state.json',dict(verdict='matched',build={}))
+            def unavailable(context, state):
+                raise OSError('sensitive business target')
+            flow=SimpleNamespace(ctx=ctx,app=SimpleNamespace(restore=unavailable,evidence_files=lambda ctx:[]))
+            with patch.object(command,'ARTIFACT',root/'artifacts'), self.assertRaises(OSError):
+                command.probe(flow,None)
+            path=root/'artifacts/evidence/runtime-smoke/probe-failure.json'
+            self.assertEqual(json.loads(path.read_text()),dict(stage='restore', reason='PROBE_UNAVAILABLE'))
