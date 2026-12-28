@@ -108,6 +108,7 @@ class LifecycleTest(unittest.TestCase):
         from module_ci.redroid import Probe
         with tempfile.TemporaryDirectory() as directory:
             probe = Probe(Path(directory))
+            probe.container_id = 'owned'
             commands = []
             def run(args, name, **kwargs):
                 commands.append(name)
@@ -117,3 +118,36 @@ class LifecycleTest(unittest.TestCase):
                 probe.cleanup()
             self.assertIn('cleanup', commands)
             self.assertTrue(probe.report['cleanupErrors'])
+
+class ImagePermissionsTest(unittest.TestCase):
+    def test_parent_directories_cannot_shadow_android_system_with_private_permissions(self):
+        from module_ci.redroid import Probe
+        with tempfile.TemporaryDirectory() as directory:
+            context = Path(directory)
+            init = context / 'system/etc/init'
+            init.mkdir(parents=True)
+            for name in ('system', 'system/etc', 'system/etc/init'):
+                (context / name).chmod(0o700)
+            rc = init / 'module.rc'
+            rc.write_text('on boot\n')
+            rc.chmod(0o600)
+            Probe.prepare_permissions(context)
+            self.assertEqual((context / 'system').stat().st_mode & 0o777, 0o755)
+            self.assertEqual(init.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(rc.stat().st_mode & 0o777, 0o644)
+
+    def test_conflicting_container_is_left_untouched(self):
+        from module_ci.redroid import Probe
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            probe = Probe(Path(directory))
+            calls = []
+            def run(args, name, **kwargs):
+                calls.append(name)
+                if name == 'stock-start':
+                    raise RuntimeError('name already used')
+            with patch.object(probe, 'run', side_effect=run), patch.object(probe, 'adb'):
+                with self.assertRaises(RuntimeError):
+                    probe.start('example', 'stock')
+                probe.cleanup()
+            self.assertNotIn('cleanup', calls)

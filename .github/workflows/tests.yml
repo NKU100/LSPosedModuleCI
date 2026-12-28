@@ -10,5 +10,5 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age python3-jsonschema
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends age python3-jsonschema python3-yaml
       - run: /usr/bin/python3 -m unittest discover -v

@@ -34,7 +34,7 @@ LSPosed 模块的兼容性验收工作流。业务仓库持有触发器、应用
 
 ## 本地检查
 
-Python 3.11 以上、jsonschema 4.10 以上以及 age。运行 `python3 -m unittest discover -v` 和 `actionlint`。设备验收另需支持 Binder 的原生 ARM64 Linux、Docker、ADB、7-Zip 和业务测试所需的依赖。
+Python 3.11 以上、jsonschema 4.10 以上、PyYAML 以及 age。运行 `python3 -m unittest discover -v` 和 `actionlint`。设备验收另需支持 Binder 的原生 ARM64 Linux、Docker、ADB、7-Zip 和业务测试所需的依赖。
 
 ## 许可与来源
 

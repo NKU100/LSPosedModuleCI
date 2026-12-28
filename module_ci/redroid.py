@@ -31,6 +31,7 @@ def checked_digest(path, expected):
 
 class Probe:
     def __init__(self, output):
+        self.container_id = None
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.report = {'status': 'FAILED', 'stage': 'HOST', 'hostArchitecture': platform.machine(),
@@ -40,6 +41,12 @@ class Probe:
     def copy_init_rc(template, destination):
         shutil.copyfile(template, destination)
         Path(destination).chmod(0o644)
+
+    @staticmethod
+    def prepare_permissions(context):
+        # Docker COPY preserves the source mode, including on Android's /system parents.
+        for path in context.rglob('*'):
+            path.chmod(0o755 if path.is_dir() else 0o644)
 
     def run(self, args, name, timeout=60, check=True):
         result = subprocess.run(args, capture_output=True, timeout=timeout)
@@ -79,10 +86,11 @@ class Probe:
         raise RuntimeError(f'{label} boot timed out')
 
     def start(self, image, label):
-        self.run(['sudo', 'docker', 'run', '-d', '--privileged', '--name', CONTAINER,
+        started = self.run(['sudo', 'docker', 'run', '-d', '--privileged', '--name', CONTAINER,
                   '-p', '127.0.0.1:16555:5555', '-v', str(self.output / 'data') + ':/data',
                   image, 'androidboot.use_memfd=true', 'androidboot.redroid_gpu_mode=guest',
                   'androidboot.redroid_width=720', 'androidboot.redroid_height=1280'], label + '-start')
+        self.container_id = started.stdout.decode().strip()
         self.boot(label)
 
     def setup(self):
@@ -100,7 +108,8 @@ class Probe:
         self.report['stage'] = 'STOCK_BOOT'
         self.start(BASE_IMAGE, 'stock')
         self.report['stockBoot'] = 'BOOT_COMPLETED'
-        self.run(['sudo', 'docker', 'rm', '-f', CONTAINER], 'stock-remove')
+        self.run(['sudo', 'docker', 'rm', '-f', self.container_id], 'stock-remove')
+        self.container_id = None
         self.report['stage'] = 'FRAMEWORK_IMAGE'
         assets = self.output / 'assets'
         assets.mkdir()
@@ -133,6 +142,7 @@ class Probe:
         init.mkdir()
         self.copy_init_rc(templates / 'impad-magisk.rc', init / 'impad-magisk.rc')
         (context / 'Dockerfile').write_text(f'FROM {BASE_IMAGE}\nCOPY system/ /system/\nCOPY debug_ramdisk/ /debug_ramdisk/\n')
+        self.prepare_permissions(context)
         self.run(['sudo', 'docker', 'build', '-t', 'module-ci-hosted-magisk31', str(context)], 'framework-build', timeout=300)
         self.start('module-ci-hosted-magisk31', 'magisk')
         root = self.shell(MAGISK + ' su -c id', 'magisk-root')
@@ -154,12 +164,14 @@ class Probe:
         self.report['status'] = 'FRAMEWORK_ENVIRONMENT_READY'
 
     def cleanup(self):
+        if not self.container_id:
+            return
         actions = [
             lambda: self.run(['sudo', 'docker', 'logs', CONTAINER], 'container-log', check=False),
             lambda: self.run(['sudo', 'docker', 'stats', '--no-stream', CONTAINER], 'container-resources', check=False),
             lambda: self.run(['sudo', 'dmesg', '-T'], 'host-dmesg', check=False),
             lambda: self.adb(['logcat', '-d'], 'android-logcat', check=False, timeout=15),
-            lambda: self.run(['sudo', 'docker', 'rm', '-f', CONTAINER], 'cleanup', check=False),
+            lambda: self.run(['sudo', 'docker', 'rm', '-f', self.container_id], 'cleanup', check=False),
         ]
         for action in actions:
             try:
